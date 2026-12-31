@@ -26,8 +26,15 @@
   function slugs(s) {
     return s.base ? [d.bases[s.base][2]] : d.cats[s.cat].slugs;
   }
+  function jewel(s) {
+    const u=d.unique[s.unique];
+    return s.rarity==='unique' && s.cat==='jewel' && u?.[4]===s.cat ? u : null;
+  }
   function available(s) {
-    if (s.rarity==='unique') return [];
+    if(s.rarity==='unique'){
+      const u=jewel(s);
+      return u ? d.jewels[u[0]+'|'+u[3]]||[] : [];
+    }
     const keys = new Set(slugs(s).flatMap(slug=>d.pools[slug]));
     for (const [base,b] of bases) if (b[3]===s.cat && (!s.base || base===s.base)) {
       for (const id of b[4]) keys.add(id);
@@ -54,6 +61,17 @@
     if (s.count && (!Number.isInteger(s.count)||s.count<1||s.count>s.selected.length)) return '请调整满足数量。';
     if (s.count && mods.some(m=>m.ids.length>1)) return '复合词条有两项数值，请切回「全部满足」或移除复合词条。';
     if (s.count && new Set(mods.map(m=>m.ids[0])).size!==mods.length) return '同一个市集属性不能重复计数。';
+    if(s.count && mods.some(m=>m.either) && s.count!==1)
+      return '同名技能对应多个市集选项，请改用全部满足或至少一条。';
+    if(jewel(s)){
+      let feasible=0;
+      for (const group of new Set(mods.map(m=>m.side))) {
+        const lines=mods.filter(m=>m.side===group);
+        feasible+=Math.min(lines.length,lines[0].cap||Infinity);
+      }
+      if(jewel(s)[0]==='Against the Darkness')feasible=Math.min(feasible,2);
+      if((s.count||mods.length)>feasible)return '这些词条无法同时出现，请减少条件或调低满足数量。';
+    }
     if (!s.count) {
       const regular=mods.filter(m=>m.src==='基础');
       const cap=s.rarity==='magic'?1:s.cat==='jewel'?2:3;
@@ -66,7 +84,8 @@
         return '这些词条对应不同的基底，请调整组合或选定基底。';
     }
     for(const a of s.selected) for(const [min,max] of a.values) {
-      if ([min,max].some(n=>n!==''&&(!Number.isFinite(+n)||+n<0))) return '请填写非负数值。';
+      const signed=(d.mods[a.i].tiers[0]?.[0]?.[0]??0)<0;
+      if ([min,max].some(n=>n!==''&&(!Number.isFinite(+n)||(!signed&&+n<0)))) return '请检查输入的数值。';
       if(min!=='' && max!=='' && +min>+max) return '最小值不能超过最大值。';
     }
     return '';
@@ -103,6 +122,16 @@
         byId.set(id,v);
       });
     }
+    // Identical display names can point to multiple international trade IDs.
+    // Require any of those IDs, without changing the other conditions.
+    for(const a of s.selected){
+      const m=d.mods[a.i];
+      if(!m.either)continue;
+      const value=byId.get(m.ids[0]);
+      if(s.count===1) { for(const id of m.either)byId.set(id,value);continue; }
+      byId.delete(m.ids[0]);
+      query.stats.push({type:'count',value:{min:1},filters:[...m.ids,...m.either].map(id=>Object.keys(value).length?{id,value}:{id})});
+    }
     if(byId.size) {
       const filters=[...byId].map(([id,value])=>Object.keys(value).length?{id,value}:{id});
       query.stats.push(s.count?{type:'count',value:{min:s.count},filters}:{type:'and',filters});
@@ -111,5 +140,5 @@
     const url='https://www.pathofexile.com/trade2/search/poe2/'+encodeURIComponent(s.league)+'?q='+encodeURIComponent(JSON.stringify(body));
     return {body,url};
   }
-  globalThis.PoeQuickEngine = {d,bases,init,league,slugs,available,terms,match,tier,tierName,issue,build};
+  globalThis.PoeQuickEngine = {d,bases,init,league,slugs,jewel,available,terms,match,tier,tierName,issue,build};
 })();

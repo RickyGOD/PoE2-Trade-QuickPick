@@ -500,6 +500,29 @@ article h3{font-size:15px;color:var(--brass-hi);margin:0 0 10px;letter-spacing:.
 article p{font-size:12.5px;line-height:1.75;color:var(--ink);margin-top:9px}
 article p:last-child{color:var(--ink-muted);font-size:11.5px;border-top:1px solid var(--line);padding-top:9px}
 
+/* Keep the language selector beside the realm name, even inside the picker. */
+.brand{flex:none;white-space:nowrap}
+.language{
+  display:flex;align-items:center;gap:1px;padding:2px;
+  border:1px solid #59482e;background:var(--bg-0);border-radius:4px;
+  font-size:11.5px;line-height:19px;color:var(--ink-dim)
+}
+.language span{padding:0 7px;border-radius:2px}
+.language:hover{border-color:var(--brass-dim);color:var(--brass-hi)}
+.language[aria-pressed=false] span:first-child,.language[aria-pressed=true] span:last-child{
+  background:#45351e;color:#f2d99f;box-shadow:inset 0 0 0 1px #614c2c
+}
+#tabs .switch-jewel{color:var(--brass-hi)}
+#tabs .switch-jewel svg,#tabs .source svg{width:12px;height:12px}
+#tabs .source{display:flex;align-items:center;gap:4px;margin-left:auto;font-size:12px;white-space:nowrap;color:var(--ink-dim);text-decoration:none}
+#tabs .source:hover{color:var(--brass-hi)}
+#tabs>small{color:var(--ink-dim);white-space:nowrap}
+.quick.roll{color:#c8b28c;font-size:11.5px;font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums}
+.range.special{grid-template-columns:minmax(66px,1fr) minmax(55px,1fr) 6px minmax(55px,1fr)}
+.range.special small{color:var(--brass-hi);font-variant-numeric:tabular-nums}
+.more{display:block;margin:12px auto;padding:6px 24px;border:1px solid var(--line-strong)}
+#dialog[lang=zh-Hant]{font-family:'Segoe UI','Microsoft JhengHei UI','Microsoft JhengHei',sans-serif}
+
 /* Responsive layouts */
 @media(max-width:1280px){
   .frame{grid-template-columns:168px minmax(0,1fr) 316px}
@@ -545,6 +568,8 @@ article p:last-child{color:var(--ink-muted);font-size:11.5px;border-top:1px soli
   nav h4{display:none}.catlist{display:flex;gap:3px;margin-right:6px}.catlist button{white-space:nowrap;padding:6px 9px}
 }
 @media(max-width:570px){
+  .brand{gap:6px}.language span{padding-inline:5px}
+  #league{flex:1;min-width:0;max-width:40vw}.hair{display:none}
   .frame{display:flex;flex-direction:column;overflow:auto}
   nav{flex:none}main{height:60dvh;flex:none}aside{flex:none;border-left:none;border-top:1px solid var(--line)}
   #chosen{max-height:38dvh;flex:auto}
