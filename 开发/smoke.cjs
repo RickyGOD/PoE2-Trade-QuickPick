@@ -39,6 +39,25 @@ const fixture='<!doctype html><html><head><title>Test Trade</title><style>body{b
        throw e;
      }
    }
+   const readPanel=async page=>page.locator('#poe-quick-filter-edge').locator('dialog').evaluate(dialog=>{
+     const $=s=>dialog.querySelector(s),active=key=>$('[data-do="'+key+'"][aria-pressed=true]')?.dataset.id;
+     return {
+       cat:active('cat'),rarity:active('rarity'),base:$('.base').title,tab:active('tab'),
+       league:$('#league').value,currency:$('#currency').value,price:$('#price').value,rule:$('#rule')?.value,
+       cards:Array.from(dialog.querySelectorAll('[data-card]'),card=>({
+         id:card.dataset.card,tier:card.querySelector('select')?.value,
+         values:Array.from(card.querySelectorAll('input'),v=>v.value)
+       }))
+     };
+   });
+   const resultPanel=(page,selector)=>page.locator('#poe-quick-filter-edge').locator(selector);
+   const verifyResult=async(page,expected)=>{
+     if(preview)return;
+     page.setDefaultTimeout(4000);
+     await resultPanel(page,'#launch').click();
+     assert.equal(new URL(page.url()).hash,'');
+     assert.deepEqual(await readPanel(page),expected);
+   };
    await el('dialog').waitFor({state:'visible'});
    await p.screenshot({path:path.join(output,'initial.png')});
    await click('[data-do=picker]');
@@ -69,6 +88,7 @@ const fixture='<!doctype html><html><head><title>Test Trade</title><style>body{b
    assert.equal(query.filters.trade_filters.filters.price.max,100);
    assert.equal(query.filters.type_filters.filters.category.option,'weapon.bow');
    console.log('Verified table, new tab URL, 6 bow thresholds, price, league and status');
+   await verifyResult(q,await readPanel(p));
    await q.close();
    await el('#rule').selectOption('5');
    await el('.range input').first().fill('50');
@@ -134,6 +154,7 @@ const fixture='<!doctype html><html><head><title>Test Trade</title><style>body{b
    assert.equal(jewelQuery.type,'Diamond');
    assert.deepEqual(jewelQuery.stats[0].filters,[{id:'explicit.stat_448592698|25',value:{min:3}}]);
    assert.equal(jewelQuery.filters.trade_filters.filters.price.max,100);
+   await verifyResult(jewelTab,await readPanel(p));
    await jewelTab.close();
    await el('#term').fill('闪电箭矢');
    await click('.choose');
@@ -205,6 +226,7 @@ const fixture='<!doctype html><html><head><title>Test Trade</title><style>body{b
      const opened=await popup;
      await opened.waitForURL(/trade2\/search\/poe2\/.*\?q=/,{timeout:7500,waitUntil:'domcontentloaded'});
      const query=JSON.parse(new URL(opened.url()).searchParams.get('q')).query;
+     await verifyResult(opened,await readPanel(p));
      await opened.close();return query;
    };
    const prefix=el('.column[data-side="前缀"] .choose').first();
@@ -305,6 +327,60 @@ const fixture='<!doctype html><html><head><title>Test Trade</title><style>body{b
      const n=await context.newPage();
      await n.goto('https://www.pathofexile.com/trade/search/Standard');
      assert.equal(await n.locator('#poe-quick-filter-edge').count(),0);
+   }
+   if(!preview){
+     // Simulate the trade site's early URL rewrite, before document_idle.
+     await context.route('**/trade2/search/poe2/**',route=>{
+       const url=new URL(route.request().url());
+       const payload=url.searchParams.get('q');
+       if(!payload)return route.fallback();
+       const body=JSON.parse(payload);
+       assert.deepEqual([...url.searchParams.keys()],['q']);
+       const price=body.query.filters.trade_filters.filters.price.max;
+       const rewrite='<script>document.title=location.hash||"clean";history.replaceState({}, "", location.pathname+"/result-'+price+'");</script>';
+       return route.fulfill({contentType:'text/html;charset=utf-8',body:fixture.replace('<body>',rewrite+'<body>')});
+     });
+     const launch=async page=>{
+       const expected=await readPanel(page);
+       const next=context.waitForEvent('page',{timeout:6000});
+       await resultPanel(page,'.go').click();
+       const target=await next;
+       await target.waitForURL(/\/result-\d+$/,{waitUntil:'domcontentloaded',timeout:6500});
+       assert.equal(await target.title(),'clean');
+       await verifyResult(target,expected);
+       return target;
+     };
+     await click(selector('cat','weapon.bow'));
+     await click(selector('rarity','rare'));
+     await click('.base');await click(selector('base','Obliterator Bow'));
+     await el('#term').fill('攻速');await click('.quick');
+     await el('#term').fill('暴击率');await click('.choose');
+     await el('.range input').nth(2).fill('32.5');
+     await el('.range input').nth(3).fill('60');
+     await el('#rule').selectOption('1');
+     await el('#price').fill('90');
+     await el('#currency').selectOption('exalted');
+     await el('#league').selectOption('HC Conquerors of Wraeclast');
+     const a=await launch(p);
+     assert.equal(await resultPanel(a,'#term').inputValue(),'');
+     await resultPanel(a,'#price').fill('80');
+     await resultPanel(a,'.range input').nth(2).fill('41');
+     const draft=await readPanel(a);
+     const b=await launch(a);
+     await resultPanel(b,'#price').fill('45');
+     await resultPanel(b,'[data-do=clear]').click();
+     const cleared=await readPanel(b);
+     assert.equal(cleared.cards.length,0);
+     await resultPanel(b,'[data-do=close]').click();
+     await b.reload();await verifyResult(b,cleared);
+     await a.reload();await verifyResult(a,draft);
+     assert.equal(await el('#price').inputValue(),'90');
+     assert.equal(await el('.range input').nth(2).inputValue(),'32.5');
+     const blank=await context.newPage();
+     await blank.goto(trade);await resultPanel(blank,'#launch').click();
+     assert.equal((await readPanel(blank)).cards.length,0);
+     await blank.close();await b.close();await a.close();
+     console.log('PASS result URL rewrite, second search, independent tabs, reload, clear and untouched original');
    }
    assert.deepEqual(errors,[]);
    console.log('PASS',preview?'local preview':'Edge extension (mock page)',requests.length);

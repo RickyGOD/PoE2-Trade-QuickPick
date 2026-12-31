@@ -73,8 +73,15 @@
     }
   });
   let pathLeague=E.league(location.pathname);
-  let s=E.init(pathLeague||(preview?d.leagues[0]:''));
-  let tab='基础', search='', finder='', picker=false, toastTimer;
+  const memory=globalThis.PoeQuickMemory;
+  const restored=memory.restore(sources);
+  let s=restored?.state||E.init(pathLeague||(preview?d.leagues[0]:''));
+  let tab=restored?.tab||'基础', search='', finder='', picker=false, toastTimer;
+  // Keep edits in this result tab even if the site rewrites the result URL.
+  function saveResult(){
+    if(restored)memory.remember(s,tab);
+  }
+  window.addEventListener('pagehide',saveResult);
   root.innerHTML=`
    <div id="dock" hidden><button id="launch" title="打开集市快选" data-do="open">${ico('mark')}<span>集市快选</span></button><span id="grip" title="上下拖动调整位置"></span></div>
    <dialog id="dialog" aria-labelledby="title" tabindex="-1">
@@ -141,6 +148,7 @@
     $('.language').title=traditional?'切换为简体中文':'切換為繁體中文';
     dialog.lang=traditional?'zh-Hant':'zh-Hans';
     const tips=traditional?[
+      '在官網搜尋後，於結果頁再點「市集快選」就能接著修改詞綴。每個分頁各自保留篩選條件。',
       '點詞綴旁的星號就能收藏並置頂，再點一次取消。「只看收藏」會顯示目前物品所有分組的收藏。',
       '「碑牌與地圖」可以依剩餘使用次數選碑牌，或依換界石階級、詞綴和地圖屬性篩選。地圖屬性必須全部符合。',
       '在左側選擇裝備，設定稀有度與基底後勾選詞綴。點 T1 可直接加入最高階，支援簡體、繁體、英文與常見縮寫。',
@@ -148,6 +156,7 @@
       '階級以數值下限篩選，點傷取平均值。複合詞綴會拆成兩項屬性，請核對商品。只使用本面板的條件，以即刻購買在新分頁搜尋。',
       '資料版本 '+d.patch+' · 國際服快照 '+d.date+'。詞綴與譯名參考流亡 2 編年史與遊戲語系表。只列出可對應市集的選項。本工具與 Grinding Gear Games 無關，未經其授權或背書。'
     ]:[
+      '在官网搜索后，在结果页再点「集市快选」就能接着改词条。每个标签页单独保留筛选条件。',
       '点词条旁的星号就能收藏并置顶，再点一次取消。「只看收藏」会显示当前物品所有分组的收藏。',
       '「碑牌与地图」可以按剩余次数筛选碑牌，或按引路石阶级、词缀和地图属性筛选。地图属性必须全部满足。',
       '在左侧选装备，设置稀有度和基底后勾选词条。点 T1 可直接加入最高档，支持简体、繁体、英文和常见缩写。',
@@ -191,7 +200,7 @@
   }
   function close() {
     $('#help').hidden=true;$('#toast').hidden=true;
-    hidePicker();dialog.close();
+    hidePicker();dialog.close();saveResult();
   }
   function drawCats(){
     $('#cats').innerHTML=[...new Set(Object.values(d.cats).map(c=>c.group))].map(group=>
@@ -418,7 +427,7 @@
       case 'top':s.selected=s.selected.map(a=>d.mods[a.i].src==='基础'?E.tier(a.i,0):a);drawRight();break;
       case 'go':
         if(!btn.disabled) {
-          try {window.open(E.build(s).url,'_blank','noopener,noreferrer');}
+          try {saveResult();window.open(memory.link(s,tab),'_blank','noopener,noreferrer');}
           catch(e){notify(e.message);}
         }break;
     }

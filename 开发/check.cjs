@@ -184,3 +184,40 @@ const all=state('waystone');all.selected=[E.tier(lookup(all,'map_tier'))];
 all.selected[0].values[0]=['12','17'];assert.throws(()=>decoded(all),/1 到 16/);
 all.selected[0].values[0]=['12','15'];assert.deepEqual(decoded(all).filters.map_filters.filters,{map_tier:{min:12,max:15}});
 console.log('PASS 8 tablet bases, 11 unique tablets, 16 waystone tiers, map filters, prefixes and suffixes, enchantments and signs');
+
+// Simulate a fresh content-script context for each navigation.
+{
+  const vm=require('node:vm');
+  const script=new vm.Script(require('node:fs').readFileSync(require.resolve('../Edge扩展/memory.js'),'utf8'));
+  const storage=new Map();
+  function load(href,blocked=false){
+    const location=new URL(href);
+    const page={
+      PoeQuickEngine:E,URL,location,
+      history:{replaceState:(_,__,url)=>{location.href=new URL(url,location).href;}},
+      get sessionStorage(){
+        if(blocked)throw new Error('Storage disabled');
+        return {getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)};
+      }
+    };
+    script.runInNewContext(page);
+    return page.PoeQuickMemory;
+  }
+  const url=E.build(waystone).url;
+  const link=load(url).link(waystone,'地图属性');
+  const restore=(address,blocked)=>load(address,blocked).restore(['地图属性']);
+  assert.equal(link.split('#')[0],url);
+  assert.equal(JSON.stringify(restore(link,true).state),JSON.stringify(waystone));
+  assert.equal(storage.size,0);
+  assert.equal(restore(link).tab,'地图属性');
+  assert.equal(JSON.stringify(restore(url).state),JSON.stringify(waystone));
+  const other=E.build({...waystone,price:'25'}).url;
+  assert.equal(restore(other),null);
+  assert.equal(restore(other+new URL(link).hash),null);
+  const prefix=link.slice(0,link.indexOf('#')+'#poe2-quickpick-v1='.length);
+  const raw=JSON.parse(decodeURIComponent(link.slice(prefix.length)));
+  raw[8][0][0]=d.mods.length;
+  assert.equal(restore(prefix+encodeURIComponent(JSON.stringify(raw))),null);
+  assert.equal(restore(prefix+'%ZZ',true),null);
+  console.log('PASS fresh result with storage disabled, invalid metadata and unrelated queries');
+}
