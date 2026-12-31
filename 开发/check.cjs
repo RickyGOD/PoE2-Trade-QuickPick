@@ -1,6 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 require('../Edge扩展/data.js');
+require('../Edge扩展/atlas.js');
 require('../Edge扩展/engine.js');
 const E=globalThis.PoeQuickEngine,{d}=E,init=cat=>E.init(d.leagues[0],cat);
 const decoded=s=>JSON.parse(new URL(E.build(s).url).searchParams.get('q')).query;
@@ -39,7 +40,14 @@ let n=0;
 for(const [k,c] of Object.entries(d.cats)){
  const z=init(k);
  for(const i of E.available(z)){
-   const m=d.mods[i];assert(m.ids.every(v=>/^(?:explicit|implicit|rune|desecrated)\.stat_\d+$/.test(v)));
+   const m=d.mods[i];
+   if(m.field){
+     z.selected=[E.tier(i)];z.selected[0].values[0]=['1','10'];
+     const q=decoded(z);assert.deepEqual(q.filters.map_filters.filters[m.field],{min:1,max:10});
+     assert.deepEqual(q.stats,[]);n++;continue;
+   }
+   if(m.side==='次数')assert.deepEqual(m.ids,['pseudo.pseudo_number_of_uses_remaining']);
+   else assert(m.ids.every(v=>/^(?:explicit|implicit|rune|desecrated|enchant)\.stat_\d+$/.test(v)));
    z.selected=[E.tier(i,0)];
    const q=decoded(z);assert.equal(q.status.option,'securable');
    assert.equal(q.filters.type_filters.filters.category.option,k);
@@ -116,3 +124,63 @@ for(const z of [jewel('Heroic Tragedy'),jewel('Undying Hate')]){
 }
 assert.equal(new Set(['Emerald','Ruby','Sapphire'].map(base=>d.mods[E.available(jewel('Grand Spectrum',base))[0]].ids[0])).size,3);
 console.log('PASS',variants,'unique jewel variants',lines,'bilingual choices, names, negative rolls, seeds, limits and trade IDs');
+
+const state=(cat,base='')=>({...init('map.'+cat),base});
+const lookup=(z,id)=>{const i=by(z,id);assert(Number.isInteger(i),id);return i;};
+const tablet=state('tablet','Abyss Tablet'),waystone=state('waystone','Waystone (Tier 15)');
+const uses='pseudo.pseudo_number_of_uses_remaining';
+for(const [base,b] of E.bases.filter(([,b])=>b[3]==='map.tablet')){
+  const z=state('tablet',base);
+  const v=E.available(z);
+  assert(v.includes(lookup(z,uses)));
+  assert(v.some(i=>d.mods[i].ids[0].startsWith('implicit.')));
+  assert.equal(v.filter(i=>d.mods[i].src==='基础').length,{'Abyss Tablet':33,'Breach Tablet':31,'Delirium Tablet':33,'Expedition Tablet':37,'Irradiated Tablet':24,'Overseer Tablet':32,'Ritual Tablet':33,'Temple Tablet':31}[base]);
+  for(const i of v){
+    z.selected=[E.tier(i,0,z)];assert.equal(decoded(z).stats[0].filters[0].id,d.mods[i].ids[0]);
+  }
+}
+for(const [k,u] of d.unique.entries()){
+  if(u[4]!=='map.tablet')continue;
+  const z={...state('tablet'),rarity:'unique',unique:k};
+  assert.equal(decoded(z).name,u[0]);
+  assert(E.available(z).length>=2);
+  const max=['The Grand Project','Mastered Domain','Unforeseen Consequences','Visions of Paradise'].includes(u[0])?1:u[0]==='Anoint in Blood'?3:5;
+  assert.deepEqual(E.boundsFor(lookup(z,uses),0,z)[0],[1,max]);
+  for(const i of E.available(z)){
+    z.selected=[E.tier(i,0,z)];assert.equal(decoded(z).stats[0].filters[0].id,d.mods[i].ids[0]);
+  }
+}
+tablet.selected=[E.tier(lookup(tablet,uses)),E.tier(lookup(tablet,'explicit.stat_2017682521'),0)];
+tablet.selected[0].values[0]=['8','10'];
+assert.deepEqual(decoded(tablet).stats[0].filters,[{id:uses,value:{min:8,max:10}},{id:'explicit.stat_2017682521',value:{min:5}}]);
+tablet.selected=basic(tablet,/./).filter(i=>d.mods[i].side==='前缀').slice(0,3).map(i=>E.tier(i));
+assert.throws(()=>decoded(tablet),/前缀最多 2/);
+const fire='explicit.stat_92381065';
+const ids=new Set();
+for(let level=1;level<=16;level++){
+  const z=state('waystone','Waystone (Tier '+level+')');
+  const v=E.available(z);
+  assert.equal(v.filter(i=>d.mods[i].src==='基础').length,level<=10?31:32);
+  assert.equal(v.filter(i=>d.mods[i].src==='渎灵').length,17);
+  assert.equal(v.filter(i=>d.mods[i].src==='灌注').length,9);
+  assert(!v.some(i=>d.mods[i].field==='map_tier'));
+  const i=lookup(z,fire);ids.add(E.favoriteKey(i));
+  z.selected=[E.tier(i,0,z)];
+  assert.equal(decoded(z).stats[0].filters[0].value.min,5*Math.ceil(level/5));
+  z.selected=[E.tier(lookup(z,'explicit.stat_941368244'),0,z)];
+  assert(decoded(z).stats[0].filters[0].value.max<0);
+  for(const idx of v.filter(i=>!d.mods[i].field)){
+    z.selected=[E.tier(idx,0,z)];assert.equal(decoded(z).stats[0].filters[0].id,d.mods[idx].ids[0]);
+  }
+}
+assert.equal(ids.size,1);
+waystone.selected=[E.tier(lookup(waystone,'map_packsize'))];
+assert.throws(()=>decoded(waystone),/填写地图属性/);
+waystone.selected[0].values[0]=['5',''];
+waystone.selected.push(E.tier(lookup(waystone,fire),0,waystone));
+assert.deepEqual(decoded(waystone).filters.map_filters.filters,{map_packsize:{min:5}});
+assert.deepEqual(decoded(waystone).stats[0].filters,[{id:fire,value:{min:15}}]);
+const all=state('waystone');all.selected=[E.tier(lookup(all,'map_tier'))];
+all.selected[0].values[0]=['12','17'];assert.throws(()=>decoded(all),/1 到 16/);
+all.selected[0].values[0]=['12','15'];assert.deepEqual(decoded(all).filters.map_filters.filters,{map_tier:{min:12,max:15}});
+console.log('PASS 8 tablet bases, 11 unique tablets, 16 waystone tiers, map filters, prefixes and suffixes, enchantments and signs');
